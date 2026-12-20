@@ -82,3 +82,11 @@ QQ 群：2153079685 · Telegram：<a href="https://t.me/DeftHand">t.me/DeftHand<
 ## 协议
 
 GPL-3.0-only，详见 [LICENSE](LICENSE) 和 [NOTICE.txt](NOTICE.txt)。
+
+## 本地修改（本 Fork）
+
+本仓库是妙手官方项目的 Fork，会定期同步官方更新。
+
+- 官方仓库：https://github.com/Joker-x-dev/DeftHand
+- 本 Fork：https://github.com/ordossange/DeftHand
+- 本地修改（长任务中断修复）：[local-patch/](local-patch/)，详见 [local-patch/README.md](local-patch/README.md) 与 [local-patch/修复说明.md](local-patch/修复说明.md)

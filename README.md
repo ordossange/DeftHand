@@ -82,3 +82,11 @@ Thanks to everyone supporting DeftHand. The sponsor list will be updated here.
 ## License
 
 GPL-3.0-only. See [LICENSE](LICENSE) and [NOTICE.txt](NOTICE.txt).
+
+## Local modifications (this fork)
+
+This repository is a fork of the official DeftHand project, kept in sync with upstream.
+
+- Official repository: https://github.com/Joker-x-dev/DeftHand
+- This fork: https://github.com/ordossange/DeftHand
+- Local changes (long-task fix): [local-patch/](local-patch/) — see [local-patch/README.md](local-patch/README.md) and [local-patch/修复说明.md](local-patch/修复说明.md)

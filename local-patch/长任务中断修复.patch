@@ -1,0 +1,196 @@
+diff --git a/feature/ai/api/src/main/java/com/joker/defthand/feature/ai/api/model/subagent/SubagentSettings.kt b/feature/ai/api/src/main/java/com/joker/defthand/feature/ai/api/model/subagent/SubagentSettings.kt
+index 7536fbb..afd44eb 100644
+--- a/feature/ai/api/src/main/java/com/joker/defthand/feature/ai/api/model/subagent/SubagentSettings.kt
++++ b/feature/ai/api/src/main/java/com/joker/defthand/feature/ai/api/model/subagent/SubagentSettings.kt
+@@ -62,18 +62,18 @@ data class SubagentSettings(
+         const val MAX_MAX_CONCURRENT = 8
+ 
+         /** 默认步数上限。 */
+-        const val DEFAULT_MAX_STEPS = 24
++        const val DEFAULT_MAX_STEPS = 48
+ 
+         /** 步数上限最小值。 */
+         const val MIN_MAX_STEPS = 8
+ 
+         /** 步数上限最大值。 */
+-        const val MAX_MAX_STEPS = 64
++        const val MAX_MAX_STEPS = 512
+ 
+         /** 并发上限的快捷候选。 */
+         val CONCURRENT_CHOICES = listOf(2, 3, 4, 6, 8)
+ 
+         /** 步数上限的快捷候选。 */
+-        val MAX_STEPS_CHOICES = listOf(16, 24, 32, 48)
++        val MAX_STEPS_CHOICES = listOf(16, 24, 32, 48, 96, 192, 512)
+     }
+ }
+diff --git a/feature/ai/api/src/test/java/com/joker/defthand/feature/ai/api/datastore/SubagentSettingsCodecTest.kt b/feature/ai/api/src/test/java/com/joker/defthand/feature/ai/api/datastore/SubagentSettingsCodecTest.kt
+index abe25c2..5ad4fe6 100644
+--- a/feature/ai/api/src/test/java/com/joker/defthand/feature/ai/api/datastore/SubagentSettingsCodecTest.kt
++++ b/feature/ai/api/src/test/java/com/joker/defthand/feature/ai/api/datastore/SubagentSettingsCodecTest.kt
+@@ -41,7 +41,7 @@ class SubagentSettingsCodecTest {
+         assertEquals("fast", low?.modelId)
+         assertEquals("high", low?.reasoningEffort)
+         assertEquals(1, low?.maxConcurrent)
+-        assertEquals(64, low?.maxSteps)
++        assertEquals(512, low?.maxSteps)
+     }
+ 
+     @Test
+@@ -69,7 +69,7 @@ class SubagentSettingsCodecTest {
+         assertEquals("local:qwen", decoded?.modelId)
+         assertEquals("medium", decoded?.reasoningEffort)
+         assertEquals(1, decoded?.maxConcurrent)
+-        assertEquals(64, decoded?.maxSteps)
++        assertEquals(512, decoded?.maxSteps)
+         assertEquals(false, decoded?.enabled)
+     }
+ }
+diff --git a/feature/ai/impl/src/main/java/com/joker/defthand/feature/ai/impl/coordinator/AiAgentChatController.kt b/feature/ai/impl/src/main/java/com/joker/defthand/feature/ai/impl/coordinator/AiAgentChatController.kt
+index dd94f82..16ea038 100644
+--- a/feature/ai/impl/src/main/java/com/joker/defthand/feature/ai/impl/coordinator/AiAgentChatController.kt
++++ b/feature/ai/impl/src/main/java/com/joker/defthand/feature/ai/impl/coordinator/AiAgentChatController.kt
+@@ -255,6 +255,7 @@ internal class AiAgentChatController @Inject constructor(
+                 taskVerifyEnabled = settingsState.uiState.value.taskVerifyEnabled,
+                 extensions = extensions,
+                 recordScreenshots = agentDefaultsState.recordScreenshots.value,
++                autoContinue = true,
+                 parallelToolCalls = true,
+                 onForkHistoryProviderReady = { provider -> forkHistoryRef.set(provider) },
+                 subagentsDigestProvider = { subagentSessionStore.formatCompactionDigest(sessionScopeKey) },
+diff --git a/feature/ai/impl/src/main/java/com/joker/defthand/feature/ai/impl/runtime/agent/loop/AgentLoop.kt b/feature/ai/impl/src/main/java/com/joker/defthand/feature/ai/impl/runtime/agent/loop/AgentLoop.kt
+index 04d1a4b..6a89790 100644
+--- a/feature/ai/impl/src/main/java/com/joker/defthand/feature/ai/impl/runtime/agent/loop/AgentLoop.kt
++++ b/feature/ai/impl/src/main/java/com/joker/defthand/feature/ai/impl/runtime/agent/loop/AgentLoop.kt
+@@ -63,6 +63,16 @@ private const val MAX_STAGNANT_ROUNDS = 3
+ /** 无进展终止码。 */
+ private const val CODE_NO_PROGRESS = "NO_PROGRESS"
+ 
++/**
++ * 自动续跑硬上限倍数：软上限（request.maxRounds）× 此值得到绝对轮次上限。
++ * 达到软上限时自动压缩上下文并续跑，不中断任务；仅当累计轮次超过硬上限才真正停止，
++ * 作为异常任务无限消耗额度/陷入死循环的兜底保护。
++ */
++private const val AUTO_CONTINUE_HARD_MULTIPLIER = 8
++
++/** 硬上限终止码。 */
++private const val CODE_HARD_ROUND_LIMIT = "HARD_ROUND_LIMIT"
++
+ /**
+  * Agent 主循环。
+  *
+@@ -206,20 +216,59 @@ internal class AgentLoop(
+         var stagnantRounds = 0
+         var emptyResponseCount = 0
+         var invalidResponseCount = 0
++        // 软上限阈值：每自动续跑一段就抬高一段，达到硬上限才真正停止。
++        // request.maxRounds <= 0 表示完全不限制，此时不做任何轮次拦截。
++        var softLimit = request.maxRounds
++        val hardLimit = if (request.maxRounds > 0) {
++            request.maxRounds * AUTO_CONTINUE_HARD_MULTIPLIER
++        } else {
++            -1
++        }
+         try {
+             while (true) {
+                 AgentRunCheckpoints.awaitCheckpoint(control)
+-                if (request.maxRounds > 0 && state.round > request.maxRounds) {
+-                    emit(
+-                        AgentEvent.RunFailed(
+-                            round = state.round - 1,
+-                            code = CODE_ROUND_LIMIT,
+-                            message = "本次运行达到最大轮次 " + request.maxRounds +
+-                                "，仍有待执行的工具调用，已停止；已完成的工具结果保留在上下文中。",
+-                            retryable = false,
+-                        ),
++                if (request.maxRounds > 0 && state.round > softLimit) {
++                    if (!request.autoContinue) {
++                        // 未开启自动续跑（如子智能体）：保留原行为，达到轮次上限即停止并保留上下文。
++                        emit(
++                            AgentEvent.RunFailed(
++                                round = state.round - 1,
++                                code = CODE_ROUND_LIMIT,
++                                message = "本次运行达到最大轮次 " + request.maxRounds +
++                                    "，仍有待执行的工具调用，已停止；已完成的工具结果保留在上下文中。",
++                                retryable = false,
++                            ),
++                        )
++                        return
++                    }
++                    // 先判断绝对硬上限：超限则真正停止，作为死循环/额度失控的兜底。
++                    if (state.round > hardLimit) {
++                        emit(
++                            AgentEvent.RunFailed(
++                                round = state.round - 1,
++                                code = CODE_HARD_ROUND_LIMIT,
++                                message = "本次运行已达到安全上限 " + hardLimit +
++                                    " 轮，为避免异常任务持续消耗额度而停止；已完成的工具结果保留在上下文中，" +
++                                    "可点击继续从断点续跑。",
++                                retryable = false,
++                            ),
++                        )
++                        return
++                    }
++                    // 软上限：强制压缩上下文后自动续跑，不中断任务。
++                    // 压缩把已完成的工具步骤收敛为摘要，释放上下文窗口；续跑指令提示模型接着未完成的部分做。
++                    compact(state, force = true)
++                    val continueMessage = ConversationMessage(
++                        role = AgentMessageRoles.USER,
++                        content = "任务尚未完成，请基于当前上下文与已完成的步骤继续执行，" +
++                            "不要重复已经完成或已验证过的操作，直接推进剩余步骤直到任务全部完成。",
+                     )
+-                    return
++                    state.session.appendSupplement(continueMessage)
++                    state.transcript += continueMessage
++                    request.onTranscriptChanged?.invoke(state.transcript.toList())
++                    emit(AgentEvent.RoundFinished(state.round, "AUTO_CONTINUE"))
++                    // 抬高软上限一段（默认 512 轮一段），进入下一段继续执行。
++                    softLimit += request.maxRounds
+                 }
+                 refreshCapabilities(state, operationId)
+                 if (appendSteering(state)) {
+diff --git a/feature/ai/impl/src/main/java/com/joker/defthand/feature/ai/impl/runtime/agent/loop/AgentRunRequest.kt b/feature/ai/impl/src/main/java/com/joker/defthand/feature/ai/impl/runtime/agent/loop/AgentRunRequest.kt
+index e609c35..0c62de2 100644
+--- a/feature/ai/impl/src/main/java/com/joker/defthand/feature/ai/impl/runtime/agent/loop/AgentRunRequest.kt
++++ b/feature/ai/impl/src/main/java/com/joker/defthand/feature/ai/impl/runtime/agent/loop/AgentRunRequest.kt
+@@ -66,6 +66,11 @@ internal data class AgentRunRequest(
+     val operationId: String = "",
+     val sessionId: String = operationId,
+     val maxRounds: Int = DEFAULT_MAX_ROUNDS,
++    /**
++     * 是否在软上限处自动压缩上下文并续跑（不中断长任务）。
++     * 主 Agent 开启；子智能体等依赖 CODE_ROUND_LIMIT 做预算汇报的调用方保持关闭。
++     */
++    val autoContinue: Boolean = false,
+     val parallelToolCalls: Boolean = false,
+     /** 是否为纯压缩运行：跳过模型请求，直接执行压缩并结束。 */
+     val compactOnly: Boolean = false,
+@@ -95,6 +100,6 @@ internal data class AgentRunRequest(
+     companion object {
+ 
+         /** 默认模型请求轮次上限，超出后终止运行并保留已完成的工具结果。 */
+-        const val DEFAULT_MAX_ROUNDS = 64
++        const val DEFAULT_MAX_ROUNDS = 512
+     }
+ }
+diff --git a/feature/ai/impl/src/test/java/com/joker/defthand/feature/ai/impl/runtime/subagent/SubagentModelConfigResolverTest.kt b/feature/ai/impl/src/test/java/com/joker/defthand/feature/ai/impl/runtime/subagent/SubagentModelConfigResolverTest.kt
+index 4e75e84..1daf812 100644
+--- a/feature/ai/impl/src/test/java/com/joker/defthand/feature/ai/impl/runtime/subagent/SubagentModelConfigResolverTest.kt
++++ b/feature/ai/impl/src/test/java/com/joker/defthand/feature/ai/impl/runtime/subagent/SubagentModelConfigResolverTest.kt
+@@ -175,13 +175,13 @@ class SubagentModelConfigResolverTest {
+         assertNull(defaults.modelId)
+         assertNull(defaults.reasoningEffort)
+         assertEquals(4, defaults.maxConcurrent)
+-        assertEquals(24, defaults.maxSteps)
++        assertEquals(48, defaults.maxSteps)
+         assertEquals(1, defaults.copy(maxConcurrent = -3).effectiveMaxConcurrent)
+         assertEquals(8, defaults.copy(maxConcurrent = 99).effectiveMaxConcurrent)
+         assertEquals(8, defaults.copy(maxSteps = 1).effectiveMaxSteps)
+-        assertEquals(64, defaults.copy(maxSteps = 999).effectiveMaxSteps)
++        assertEquals(512, defaults.copy(maxSteps = 999).effectiveMaxSteps)
+         assertEquals(listOf(2, 3, 4, 6, 8), SubagentSettings.CONCURRENT_CHOICES)
+-        assertEquals(listOf(16, 24, 32, 48), SubagentSettings.MAX_STEPS_CHOICES)
++        assertEquals(listOf(16, 24, 32, 48, 96, 192, 512), SubagentSettings.MAX_STEPS_CHOICES)
+         assertNull(defaults.copy(modelId = "  ", reasoningEffort = "bogus").normalized().modelId)
+         assertEquals(
+             SubagentSettings(maxConcurrent = 8, maxSteps = 8, modelId = "fast", reasoningEffort = "high"),
