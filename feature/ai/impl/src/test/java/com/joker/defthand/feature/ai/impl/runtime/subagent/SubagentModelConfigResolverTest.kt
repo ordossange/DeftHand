@@ -175,13 +175,13 @@ class SubagentModelConfigResolverTest {
         assertNull(defaults.modelId)
         assertNull(defaults.reasoningEffort)
         assertEquals(4, defaults.maxConcurrent)
-        assertEquals(24, defaults.maxSteps)
+        assertEquals(48, defaults.maxSteps)
         assertEquals(1, defaults.copy(maxConcurrent = -3).effectiveMaxConcurrent)
         assertEquals(8, defaults.copy(maxConcurrent = 99).effectiveMaxConcurrent)
         assertEquals(8, defaults.copy(maxSteps = 1).effectiveMaxSteps)
-        assertEquals(64, defaults.copy(maxSteps = 999).effectiveMaxSteps)
+        assertEquals(512, defaults.copy(maxSteps = 999).effectiveMaxSteps)
         assertEquals(listOf(2, 3, 4, 6, 8), SubagentSettings.CONCURRENT_CHOICES)
-        assertEquals(listOf(16, 24, 32, 48), SubagentSettings.MAX_STEPS_CHOICES)
+        assertEquals(listOf(16, 24, 32, 48, 96, 192, 512), SubagentSettings.MAX_STEPS_CHOICES)
         assertNull(defaults.copy(modelId = "  ", reasoningEffort = "bogus").normalized().modelId)
         assertEquals(
             SubagentSettings(maxConcurrent = 8, maxSteps = 8, modelId = "fast", reasoningEffort = "high"),

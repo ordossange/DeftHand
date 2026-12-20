@@ -66,6 +66,11 @@ internal data class AgentRunRequest(
     val operationId: String = "",
     val sessionId: String = operationId,
     val maxRounds: Int = DEFAULT_MAX_ROUNDS,
+    /**
+     * 是否在软上限处自动压缩上下文并续跑（不中断长任务）。
+     * 主 Agent 开启；子智能体等依赖 CODE_ROUND_LIMIT 做预算汇报的调用方保持关闭。
+     */
+    val autoContinue: Boolean = false,
     val parallelToolCalls: Boolean = false,
     /** 是否为纯压缩运行：跳过模型请求，直接执行压缩并结束。 */
     val compactOnly: Boolean = false,
@@ -95,6 +100,6 @@ internal data class AgentRunRequest(
     companion object {
 
         /** 默认模型请求轮次上限，超出后终止运行并保留已完成的工具结果。 */
-        const val DEFAULT_MAX_ROUNDS = 64
+        const val DEFAULT_MAX_ROUNDS = 512
     }
 }

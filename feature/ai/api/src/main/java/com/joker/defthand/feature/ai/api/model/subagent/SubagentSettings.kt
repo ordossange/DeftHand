@@ -62,18 +62,18 @@ data class SubagentSettings(
         const val MAX_MAX_CONCURRENT = 8
 
         /** 默认步数上限。 */
-        const val DEFAULT_MAX_STEPS = 24
+        const val DEFAULT_MAX_STEPS = 48
 
         /** 步数上限最小值。 */
         const val MIN_MAX_STEPS = 8
 
         /** 步数上限最大值。 */
-        const val MAX_MAX_STEPS = 64
+        const val MAX_MAX_STEPS = 512
 
         /** 并发上限的快捷候选。 */
         val CONCURRENT_CHOICES = listOf(2, 3, 4, 6, 8)
 
         /** 步数上限的快捷候选。 */
-        val MAX_STEPS_CHOICES = listOf(16, 24, 32, 48)
+        val MAX_STEPS_CHOICES = listOf(16, 24, 32, 48, 96, 192, 512)
     }
 }

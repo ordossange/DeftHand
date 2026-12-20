@@ -64,6 +64,16 @@ private const val MAX_STAGNANT_ROUNDS = 3
 private const val CODE_NO_PROGRESS = "NO_PROGRESS"
 
 /**
+ * 自动续跑硬上限倍数：软上限（request.maxRounds）× 此值得到绝对轮次上限。
+ * 达到软上限时自动压缩上下文并续跑，不中断任务；仅当累计轮次超过硬上限才真正停止，
+ * 作为异常任务无限消耗额度/陷入死循环的兜底保护。
+ */
+private const val AUTO_CONTINUE_HARD_MULTIPLIER = 8
+
+/** 硬上限终止码。 */
+private const val CODE_HARD_ROUND_LIMIT = "HARD_ROUND_LIMIT"
+
+/**
  * Agent 主循环。
  *
  * 以轮次为单位推进单次运行：组装请求 → 调用 Provider → 消费流式事件 → 收集助手消息 → 执行工具批次 →
@@ -206,20 +216,59 @@ internal class AgentLoop(
         var stagnantRounds = 0
         var emptyResponseCount = 0
         var invalidResponseCount = 0
+        // 软上限阈值：每自动续跑一段就抬高一段，达到硬上限才真正停止。
+        // request.maxRounds <= 0 表示完全不限制，此时不做任何轮次拦截。
+        var softLimit = request.maxRounds
+        val hardLimit = if (request.maxRounds > 0) {
+            request.maxRounds * AUTO_CONTINUE_HARD_MULTIPLIER
+        } else {
+            -1
+        }
         try {
             while (true) {
                 AgentRunCheckpoints.awaitCheckpoint(control)
-                if (request.maxRounds > 0 && state.round > request.maxRounds) {
-                    emit(
-                        AgentEvent.RunFailed(
-                            round = state.round - 1,
-                            code = CODE_ROUND_LIMIT,
-                            message = "本次运行达到最大轮次 " + request.maxRounds +
-                                "，仍有待执行的工具调用，已停止；已完成的工具结果保留在上下文中。",
-                            retryable = false,
-                        ),
+                if (request.maxRounds > 0 && state.round > softLimit) {
+                    if (!request.autoContinue) {
+                        // 未开启自动续跑（如子智能体）：保留原行为，达到轮次上限即停止并保留上下文。
+                        emit(
+                            AgentEvent.RunFailed(
+                                round = state.round - 1,
+                                code = CODE_ROUND_LIMIT,
+                                message = "本次运行达到最大轮次 " + request.maxRounds +
+                                    "，仍有待执行的工具调用，已停止；已完成的工具结果保留在上下文中。",
+                                retryable = false,
+                            ),
+                        )
+                        return
+                    }
+                    // 先判断绝对硬上限：超限则真正停止，作为死循环/额度失控的兜底。
+                    if (state.round > hardLimit) {
+                        emit(
+                            AgentEvent.RunFailed(
+                                round = state.round - 1,
+                                code = CODE_HARD_ROUND_LIMIT,
+                                message = "本次运行已达到安全上限 " + hardLimit +
+                                    " 轮，为避免异常任务持续消耗额度而停止；已完成的工具结果保留在上下文中，" +
+                                    "可点击继续从断点续跑。",
+                                retryable = false,
+                            ),
+                        )
+                        return
+                    }
+                    // 软上限：强制压缩上下文后自动续跑，不中断任务。
+                    // 压缩把已完成的工具步骤收敛为摘要，释放上下文窗口；续跑指令提示模型接着未完成的部分做。
+                    compact(state, force = true)
+                    val continueMessage = ConversationMessage(
+                        role = AgentMessageRoles.USER,
+                        content = "任务尚未完成，请基于当前上下文与已完成的步骤继续执行，" +
+                            "不要重复已经完成或已验证过的操作，直接推进剩余步骤直到任务全部完成。",
                     )
-                    return
+                    state.session.appendSupplement(continueMessage)
+                    state.transcript += continueMessage
+                    request.onTranscriptChanged?.invoke(state.transcript.toList())
+                    emit(AgentEvent.RoundFinished(state.round, "AUTO_CONTINUE"))
+                    // 抬高软上限一段（默认 512 轮一段），进入下一段继续执行。
+                    softLimit += request.maxRounds
                 }
                 refreshCapabilities(state, operationId)
                 if (appendSteering(state)) {

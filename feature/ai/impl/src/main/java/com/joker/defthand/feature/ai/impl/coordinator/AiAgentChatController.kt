@@ -255,6 +255,7 @@ internal class AiAgentChatController @Inject constructor(
                 taskVerifyEnabled = settingsState.uiState.value.taskVerifyEnabled,
                 extensions = extensions,
                 recordScreenshots = agentDefaultsState.recordScreenshots.value,
+                autoContinue = true,
                 parallelToolCalls = true,
                 onForkHistoryProviderReady = { provider -> forkHistoryRef.set(provider) },
                 subagentsDigestProvider = { subagentSessionStore.formatCompactionDigest(sessionScopeKey) },

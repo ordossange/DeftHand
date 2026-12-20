@@ -41,7 +41,7 @@ class SubagentSettingsCodecTest {
         assertEquals("fast", low?.modelId)
         assertEquals("high", low?.reasoningEffort)
         assertEquals(1, low?.maxConcurrent)
-        assertEquals(64, low?.maxSteps)
+        assertEquals(512, low?.maxSteps)
     }
 
     @Test
@@ -69,7 +69,7 @@ class SubagentSettingsCodecTest {
         assertEquals("local:qwen", decoded?.modelId)
         assertEquals("medium", decoded?.reasoningEffort)
         assertEquals(1, decoded?.maxConcurrent)
-        assertEquals(64, decoded?.maxSteps)
+        assertEquals(512, decoded?.maxSteps)
         assertEquals(false, decoded?.enabled)
     }
 }
