@@ -90,10 +90,10 @@ android {
     buildTypes {
         // debug 构建类型
         debug {
-            // debug 模式下的签名配置（默认使用 debug 签名）
+            // debug 模式下的签名配置（默认使用 debug 签名，与官网 release 签名不同）
             // signingConfig = signingConfigs.getByName("common")
-            // debug 模式下包名后缀
-            applicationIdSuffix = ".debug"
+            // debug 模式下包名后缀：改为 .patched 以便与官网版（com.joker.defthand）共存安装
+            applicationIdSuffix = ".patched"
         }
 
         // release 构建类型
