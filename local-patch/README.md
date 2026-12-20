@@ -54,5 +54,13 @@ git apply local-patch/长任务中断修复.patch
 
 ## 中英文 README
 
-官方已提供中文 README（`README.zh-CN.md`）。根目录 `README.md` 与 `README.zh-CN.md`
-顶部均有语言切换入口：`English · 简体中文`。
+官方已提供中文 README（`README.zh-CN.md`），且根目录 `README.md` 与 `README.zh-CN.md`
+顶部均已自带语言切换入口：`English · 简体中文`。因此本 Fork **不修改官方 README**，
+官方 README 更新时直接原样同步到原位置；所有本地改动说明只放在本文件夹内。
+
+## 目录约定
+
+- 官方源码文件（含 README）：**保持原样**，位于各自原本的路径；官方更新会直接合并到原位置。
+- 本地改动与说明：**全部放在 `local-patch/` 文件夹**，不改动任何官方文件。
+- `.github/workflows/` 下的两个工作流是 GitHub 唯一要求的位置（无法放进 `local-patch/`），
+  属于新增文件，不碰官方源码。
