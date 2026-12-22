@@ -1,7 +1,10 @@
 package com.joker.defthand.feature.ai.impl.view
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -16,7 +19,7 @@ import com.joker.defthand.core.navigation.navigateBack
 import com.joker.defthand.core.ui.component.card.AppCard
 import com.joker.defthand.core.ui.component.empty.EmptyError
 import com.joker.defthand.core.ui.component.list.AppBasicComponent
-import com.joker.defthand.core.ui.component.list.AppListGroup
+import com.joker.defthand.core.ui.component.list.animatedPageItem
 import com.joker.defthand.core.ui.component.loading.PageLoading
 import com.joker.defthand.core.ui.component.scaffold.AppScaffold
 import com.joker.defthand.core.ui.component.scaffold.MiuixPageLazyColumn
@@ -28,7 +31,6 @@ import com.joker.defthand.feature.ai.impl.viewmodel.McpServerCallsViewModel
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import androidx.compose.foundation.layout.PaddingValues
 
 /**
  * 本地 MCP 服务调用记录页路由入口。
@@ -110,36 +112,31 @@ private fun McpServerCallsContent(
     val okLabel = stringResource(AiImplRes.string.mcp_host_call_ok)
     val errorLabel = stringResource(AiImplRes.string.mcp_host_call_error)
     MiuixPageLazyColumn(contentPadding = contentPadding) {
-        item(key = "mcp-calls") {
-            AppCard {
-                if (calls.isEmpty()) {
+        if (calls.isEmpty()) {
+            animatedPageItem(key = "mcp-calls-empty") {
+                AppCard {
                     AppBasicComponent(title = stringResource(AiImplRes.string.mcp_host_calls_empty))
-                } else {
-                    AppListGroup {
-                        calls.forEachIndexed { index, call ->
-                            // 列表序号参与行键，同一毫秒内的同名同客户端调用仍各自持有独立状态。
-                            item(key = mcpCallRowKey(index, call)) {
-                                val summary = stringResource(
-                                    AiImplRes.string.mcp_host_call_summary,
-                                    formatCallTimestamp(call.atEpochMs, nowMs),
-                                    call.clientName,
-                                    if (call.ok) okLabel else call.code ?: errorLabel,
-                                    call.durationMs.toInt(),
-                                )
-                                AppBasicComponent(
-                                    title = call.toolName,
-                                    summary = summary,
-                                )
-                            }
-                        }
-                    }
+                }
+            }
+        } else {
+            // 记录按可见范围组合，避免一次格式化整天的调用时间和摘要。
+            itemsIndexed(calls, key = ::mcpCallRowKey) { _, call ->
+                AppCard(modifier = Modifier.animateItem()) {
+                    AppBasicComponent(
+                        title = call.toolName,
+                        summary = stringResource(
+                            AiImplRes.string.mcp_host_call_summary,
+                            formatCallTimestamp(call.atEpochMs, nowMs),
+                            call.clientName,
+                            if (call.ok) okLabel else call.code ?: errorLabel,
+                            call.durationMs.toInt(),
+                        ),
+                    )
                 }
             }
         }
     }
 }
-
-
 
 /**
  * 构造调用记录行的组合键。

@@ -26,6 +26,7 @@ import com.joker.defthand.core.ui.component.expandable.AppExpandableGroupHeader
 import com.joker.defthand.core.ui.component.input.AppInputView
 import com.joker.defthand.core.ui.component.list.AppBasicComponent
 import com.joker.defthand.core.ui.component.list.AppListGroup
+import com.joker.defthand.core.ui.component.form.animatedFormItem
 import com.joker.defthand.core.ui.component.text.AppText
 import com.joker.defthand.core.ui.component.text.AppTextLevel
 import com.joker.defthand.feature.ai.impl.model.McpOAuthCredentialSummary
@@ -80,30 +81,15 @@ internal fun McpOAuthAdvancedFields(
             AppColumn(
                 verticalArrangement = Arrangement.spacedBy(SpaceVerticalSmall),
             ) {
-                AppInputView(
-                    value = clientId,
-                    onValueChange = onClientIdChange,
-                    title = stringResource(AiImplRes.string.ai_mcp_oauth_client_id),
+                McpOAuthInputs(
+                    clientId = clientId,
+                    onClientIdChange = onClientIdChange,
+                    clientSecret = clientSecret,
+                    onClientSecretChange = onClientSecretChange,
+                    scope = scope,
+                    onScopeChange = onScopeChange,
                     enabled = enabled,
-                    showClearButton = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                )
-                AppInputView(
-                    value = clientSecret,
-                    onValueChange = onClientSecretChange,
-                    title = stringResource(AiImplRes.string.ai_mcp_oauth_client_secret),
-                    enabled = enabled,
-                    showClearButton = true,
-                    showPasswordToggle = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                )
-                AppInputView(
-                    value = scope,
-                    onValueChange = onScopeChange,
-                    title = stringResource(AiImplRes.string.ai_mcp_oauth_scope),
-                    enabled = enabled,
-                    showClearButton = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                    hasSecret = false,
                 )
             }
         }
@@ -144,15 +130,13 @@ internal fun McpOAuthEditorFlowCard(
                     summaryColor = if (flow is McpOAuthFlowState.Failed) AppColors.error else null,
                 )
             }
-            if (flow is McpOAuthFlowState.WaitingForBrowser) {
-                item(key = "mcp-oauth-flow-open-browser") {
-                    AppBasicComponent(
-                        title = stringResource(AiImplRes.string.ai_mcp_oauth_open_browser),
-                        titleColor = AppColors.primary,
-                        enabled = enabled,
-                        onClick = onOpenBrowser,
-                    )
-                }
+            animatedFormItem("mcp-oauth-flow-open-browser", flow is McpOAuthFlowState.WaitingForBrowser) {
+                AppBasicComponent(
+                    title = stringResource(AiImplRes.string.ai_mcp_oauth_open_browser),
+                    titleColor = AppColors.primary,
+                    enabled = enabled,
+                    onClick = onOpenBrowser,
+                )
             }
             item(key = "mcp-oauth-flow-cancel") {
                 AppBasicComponent(
@@ -444,4 +428,56 @@ private fun McpOAuthAccountControlsPreview() {
             )
         }
     }
+}
+
+/**
+ * 编辑页与底部表单共用的 OAuth 输入项，存储的密钥不回填。
+ * @param clientId 客户端标识
+ * @param onClientIdChange 标识变化事件
+ * @param clientSecret 新密钥
+ * @param onClientSecretChange 密钥变化事件
+ * @param scope 权限范围
+ * @param onScopeChange 范围变化事件
+ * @param enabled 是否允许输入
+ * @param hasSecret 是否提示留空沿用存储的密钥
+ */
+@Composable
+internal fun McpOAuthInputs(
+    clientId: String,
+    onClientIdChange: (String) -> Unit,
+    clientSecret: String,
+    onClientSecretChange: (String) -> Unit,
+    scope: String,
+    onScopeChange: (String) -> Unit,
+    enabled: Boolean,
+    hasSecret: Boolean,
+) {
+    AppInputView(
+        value = clientId,
+        onValueChange = onClientIdChange,
+        title = stringResource(AiImplRes.string.ai_mcp_oauth_client_id),
+        enabled = enabled,
+        showClearButton = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+    )
+    AppInputView(
+        value = clientSecret,
+        onValueChange = onClientSecretChange,
+        title = stringResource(
+            if (hasSecret) AiImplRes.string.ai_mcp_oauth_client_secret_saved else AiImplRes.string.ai_mcp_oauth_client_secret,
+        ),
+        enabled = enabled,
+        showClearButton = true,
+        showPasswordToggle = true,
+        initialPasswordVisible = false,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+    )
+    AppInputView(
+        value = scope,
+        onValueChange = onScopeChange,
+        title = stringResource(AiImplRes.string.ai_mcp_oauth_scope),
+        enabled = enabled,
+        showClearButton = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+    )
 }
