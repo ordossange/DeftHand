@@ -1,11 +1,15 @@
 package com.joker.defthand.core.ui.component.form
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
@@ -22,6 +26,7 @@ import kotlinx.coroutines.launch
 /**
  * 整页表单骨架。标题栏、系统返回和确认弹窗由 ViewModel 提供的确认状态驱动。
  * @param title 页面标题
+ * @param subtitle 页面副标题
  * @param saving 提交期间禁用提交、重置与返回
  * @param dirty 返回前是否需要拦截
  * @param confirmation 当前等待确认的重置或放弃操作
@@ -34,11 +39,16 @@ import kotlinx.coroutines.launch
  * @param saveEnabled 当前草稿是否允许保存，不影响重置与返回
  * @param actionRunning 辅助任务独占草稿时禁用保存和重置，保留返回入口
  * @param actions 业务扩展操作
+ * @param topBarBottomContent 顶栏下方的固定内容，例如标签栏
+ * @param focusIndex 校验失败后需要滚动定位的正文条目下标，由最新组合状态解析
+ * @param onFocusHandled 完成定位滚动后的回调，用于消费待定位目标
  * @param content 表单正文，业务字段按 saving 控制编辑状态
+ * @param body 自定义正文容器，提供时替代默认的单列表正文并接管内边距与滚动
  */
 @Composable
 fun AppFormScaffold(
     title: String,
+    subtitle: String = "",
     saving: Boolean,
     dirty: Boolean,
     confirmation: FormConfirmation,
@@ -50,12 +60,24 @@ fun AppFormScaffold(
     onDismissConfirmation: () -> Unit,
     actionRunning: Boolean = false,
     saveEnabled: Boolean = true,
+    focusIndex: Int? = null,
+    onFocusHandled: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
-    content: LazyListScope.() -> Unit,
+    topBarBottomContent: @Composable () -> Unit = {},
+    body: (@Composable (PaddingValues) -> Unit)? = null,
+    content: LazyListScope.() -> Unit = {},
 ) {
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
+    // 保存校验失败或业务校验失败后按条目下标定位到首个错误字段。
+    LaunchedEffect(focusIndex) {
+        if (focusIndex != null && focusIndex >= 0) {
+            // MiuixPageLazyColumn 在正文前插入一个边缘占位。
+            state.scrollToItem(focusIndex + 1)
+            onFocusHandled()
+        }
+    }
     val requestBack: () -> Unit = {
         focus.clearFocus()
         onBackRequest()
@@ -66,8 +88,10 @@ fun AppFormScaffold(
     )
     AppScaffold(
         titleText = title,
+        subtitle = subtitle,
         onBackClick = requestBack,
         contentShouldConsumePadding = true,
+        topBarBottomContent = topBarBottomContent,
         topBarActions = {
             actions()
             if (onResetRequest != null) {
@@ -95,12 +119,18 @@ fun AppFormScaffold(
             )
         },
     ) { padding ->
-        MiuixPageLazyColumn(
-            modifier = Modifier.imePadding(),
-            state = state,
-            contentPadding = padding,
-            content = content,
-        )
+        if (body != null) {
+            Box(modifier = Modifier.fillMaxSize().imePadding()) {
+                body(padding)
+            }
+        } else {
+            MiuixPageLazyColumn(
+                modifier = Modifier.imePadding(),
+                state = state,
+                contentPadding = padding,
+                content = content,
+            )
+        }
     }
     AppConfirmDialog(
         show = confirmation == FormConfirmation.Reset,

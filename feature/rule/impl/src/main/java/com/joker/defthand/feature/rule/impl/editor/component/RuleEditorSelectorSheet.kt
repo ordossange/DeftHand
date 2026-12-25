@@ -21,7 +21,6 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.dp
 import com.joker.defthand.core.ui.component.button.AppIconButton
 import com.joker.defthand.core.ui.component.button.AppTextButton
 import com.joker.defthand.core.ui.component.button.AppTextButtonTone
@@ -31,6 +30,8 @@ import com.joker.defthand.core.ui.component.list.AppBasicComponent
 import com.joker.defthand.core.ui.component.list.AppListGroup
 import com.joker.defthand.core.ui.component.preference.AppArrowPreference
 import com.joker.defthand.core.ui.component.preference.AppDropdownPreference
+import com.joker.defthand.core.ui.component.preference.AppPreferenceCategory
+import com.joker.defthand.core.ui.component.preference.AppStatusSwitchingPreference
 import com.joker.defthand.core.ui.component.text.AppText
 import com.joker.defthand.core.ui.component.text.AppTextLevel
 import com.joker.defthand.feature.rule.api.R
@@ -41,21 +42,20 @@ import com.joker.defthand.core.designsystem.component.HorizontalScroll
 import com.joker.defthand.core.designsystem.theme.SpaceHorizontalSmall as SpaceHorizontalSmallValue
 import com.joker.defthand.core.designsystem.theme.AppColors
 import com.joker.defthand.core.designsystem.theme.SpaceVerticalMedium
+import com.joker.defthand.core.designsystem.theme.SpaceVerticalXSmall
 import com.joker.defthand.core.designsystem.theme.AppTextStyles
 import com.joker.defthand.core.designsystem.theme.AppTheme
 import com.joker.defthand.core.designsystem.theme.CommonIcon
 import com.joker.defthand.core.designsystem.theme.SpaceHorizontalMedium
 import com.joker.defthand.core.designsystem.theme.SpacePaddingMedium
 import com.joker.defthand.core.designsystem.theme.SpacePaddingSmall
-import androidx.compose.runtime.collectAsState
 import com.joker.defthand.feature.rule.api.selector.SelectorDiagnostics
 import com.joker.defthand.core.state.AppBottomSheetState
 import com.joker.defthand.core.state.AppDialogState
 import com.joker.defthand.core.state.AppSheetOptions
-import kotlinx.coroutines.flow.StateFlow
 import com.joker.defthand.feature.rule.api.selector.SourceRange
-import com.joker.defthand.core.ui.component.section.SectionHeading
 import com.joker.defthand.core.ui.component.tag.AppTag
+import com.joker.defthand.core.ui.component.tag.AppTagTone
 import com.joker.defthand.feature.rule.impl.editor.state.RuleEditorAuthoringUiState
 import com.joker.defthand.feature.rule.impl.editor.state.RuleEditorMatchRow
 import com.joker.defthand.feature.rule.impl.editor.state.RuleEditorMatchUiState
@@ -119,6 +119,9 @@ private const val MATCH_ROW_LIMIT = 40
 class RuleEditorSelectorSheetForm(initialText: String) {
     /** 当前选择器文本。 */
     var text by mutableStateOf(initialText)
+
+    /** 是否尝试过确认，用于立即显示未通过校验的错误。 */
+    var submitted by mutableStateOf(false)
 }
 
 /**
@@ -128,6 +131,7 @@ class RuleEditorSelectorSheetForm(initialText: String) {
  * 校验直接复用引擎的解析与类型检查，与订阅加载阶段判定完全同源，并把出错区间高亮出来。
  *
  * 试匹配状态以 `StateFlow` 传入并在内容里收集：弹层内容由全局宿主持有，只有可观察状态才能跟着更新。
+ * 试匹配状态由调用方逐项收集后以值传入，弹层内容随状态重组更新。
  *
  * @author Joker.X
  */
@@ -138,9 +142,15 @@ object RuleEditorSelectorSheet {
      *
      * @param title 弹层标题，取选择器字段名
      * @param initialText 进入编辑时的选择器文本
-     * @param matchState 试匹配状态流
+     * @param match 试匹配状态
+     * @param enabled 是否允许编辑，保存期间为 false
+     * @param actionRunning 是否存在运行中的辅助任务
+     * @param testing 是否正在试匹配
+     * @param capturing 是否正在采集快照
      * @param onTest 试匹配回调，参数为当前选择器文本
      * @param onSelectSnapshot 切换试匹配快照回调
+     * @param onCaptureSnapshot 采集快照回调
+     * @param onCancelAction 取消当前辅助任务回调
      * @param onConfirm 确认回调，参数为编辑后的选择器文本
      * @param onDismiss 关闭回调
      * @author Joker.X
@@ -148,16 +158,23 @@ object RuleEditorSelectorSheet {
     fun show(
         title: String,
         initialText: String,
-        matchState: StateFlow<RuleEditorMatchUiState>,
+        match: RuleEditorMatchUiState,
+        enabled: Boolean = true,
+        actionRunning: Boolean = false,
+        testing: Boolean = false,
+        capturing: Boolean = false,
         onTest: (String) -> Unit,
         onSelectSnapshot: (Long) -> Unit,
         onCaptureSnapshot: () -> Unit,
+        onCancelAction: () -> Unit = {},
         authoring: RuleEditorAuthoringUiState,
         onAuthorForNode: (Int, String) -> Unit,
         onConfirm: (String) -> Unit,
         onDismiss: () -> Unit = {},
     ) {
         val form = RuleEditorSelectorSheetForm(initialText)
+        // 辅助任务运行期间锁定标题栏动作，避免关闭弹层时任务仍在回填
+        val actionsEnabled = enabled && !actionRunning
         AppBottomSheetState.showContent(
             title = title,
             onDismissRequest = {
@@ -175,25 +192,32 @@ object RuleEditorSelectorSheet {
                             onDismiss()
                         },
                         modifier = Modifier.padding(start = SpaceHorizontalMedium),
+                        enabled = actionsEnabled,
                     ) {
                         CommonIcon(
                             painter = painterResource(CoreRes.drawable.ic_tabler_x),
-                            contentDescription = AppBottomSheetState.resolveString(CoreRes.string.rule_editor_cancel),
+                            contentDescription = stringResource(CoreRes.string.rule_editor_cancel),
                         )
                     }
                 },
                 endAction = {
                     AppIconButton(
                         onClick = {
+                            // 非法选择器不关闭弹层，立即展示解析错误并保留用户输入
+                            if (SelectorDiagnostics.diagnose(form.text) != null) {
+                                form.submitted = true
+                                return@AppIconButton
+                            }
                             onConfirm(form.text)
                             AppBottomSheetState.hide()
                             onDismiss()
                         },
                         modifier = Modifier.padding(end = SpaceHorizontalMedium),
+                        enabled = actionsEnabled,
                     ) {
                         CommonIcon(
                             painter = painterResource(CoreRes.drawable.ic_tabler_check),
-                            contentDescription = AppBottomSheetState.resolveString(RuleRes.string.rule_editor_confirm),
+                            contentDescription = stringResource(RuleRes.string.rule_editor_confirm),
                         )
                     }
                 },
@@ -201,10 +225,14 @@ object RuleEditorSelectorSheet {
             content = {
                 RuleEditorSelectorSheetContent(
                     form = form,
-                    match = matchState.collectAsState().value,
+                    match = match,
+                    enabled = enabled,
+                    testing = testing,
+                    capturing = capturing,
                     onTest = onTest,
                     onSelectSnapshot = onSelectSnapshot,
                     onCaptureSnapshot = onCaptureSnapshot,
+                    onCancelAction = onCancelAction,
                     authoring = authoring,
                     onAuthorForNode = onAuthorForNode,
                 )
@@ -218,27 +246,42 @@ object RuleEditorSelectorSheet {
  *
  * @param form 表单状态
  * @param match 试匹配状态
+ * @param enabled 是否允许编辑，保存期间为 false
+ * @param testing 是否正在试匹配
+ * @param capturing 是否正在采集快照
  * @param onTest 试匹配回调
  * @param onSelectSnapshot 切换快照回调
+ * @param onCaptureSnapshot 采集快照回调
+ * @param onCancelAction 取消当前辅助任务回调
  * @author Joker.X
  */
 @Composable
 private fun RuleEditorSelectorSheetContent(
     form: RuleEditorSelectorSheetForm,
     match: RuleEditorMatchUiState,
+    enabled: Boolean = true,
+    testing: Boolean = false,
+    capturing: Boolean = false,
     onTest: (String) -> Unit,
     onSelectSnapshot: (Long) -> Unit,
     onCaptureSnapshot: () -> Unit = {},
+    onCancelAction: () -> Unit = {},
     authoring: RuleEditorAuthoringUiState = RuleEditorAuthoringUiState(),
     onAuthorForNode: (Int, String) -> Unit = { _, _ -> },
 ) {
+    // 辅助任务运行或保存期间锁定内容输入与行内操作
+    val actionRunning = testing || capturing
+    val editable = enabled && !actionRunning
     // 去抖后的文本用于解析：长选择器逐字符解析会带来明显卡顿
     var debouncedText by remember(form) { mutableStateOf(form.text) }
     LaunchedEffect(form.text) {
         delay(DIAGNOSTIC_DEBOUNCE_MILLIS)
         debouncedText = form.text
     }
-    val diagnostic = remember(debouncedText) { SelectorDiagnostics.diagnose(debouncedText) }
+    // 提交失败后改为实时校验，避免用户修改后仍停留在旧错误上
+    val diagnostic = remember(debouncedText, form.text, form.submitted) {
+        SelectorDiagnostics.diagnose(if (form.submitted) form.text else debouncedText)
+    }
     // 主题色只能在组合上下文读取，先取出再交给 remember 的计算体
     val errorContainer = AppColors.errorContainer
     val errorColor = AppColors.error
@@ -256,7 +299,8 @@ private fun RuleEditorSelectorSheetContent(
                 value = form.text,
                 onValueChange = { value -> form.text = value },
                 modifier = Modifier.fillMaxWidth(),
-                title = AppBottomSheetState.resolveString(RuleRes.string.rule_editor_selector_edit_hint),
+                title = stringResource(RuleRes.string.rule_editor_selector_edit_hint),
+                enabled = editable,
                 textStyle = AppTextStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
                 visualTransformation = highlight,
                 singleLine = false,
@@ -269,16 +313,21 @@ private fun RuleEditorSelectorSheetContent(
                 // 校验状态：合法给出正向反馈，非法给出引擎原始错误信息与出错位置
                 if (diagnostic == null) {
                     AppTag(
-                        text = AppBottomSheetState.resolveString(RuleRes.string.rule_editor_selector_valid),
-                        containerColor = AppColors.successContainer,
-                        contentColor = AppColors.onSuccessContainer,
+                        text = stringResource(RuleRes.string.rule_editor_selector_valid),
+                        tone = AppTagTone.SUCCESS,
                     )
                 } else {
-                    AppText(
-                        text = diagnostic.message,
-                        style = AppTextStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
-                        color = AppColors.error,
-                    )
+                    AppColumn(verticalArrangement = Arrangement.spacedBy(SpaceVerticalXSmall)) {
+                        AppTag(
+                            text = stringResource(RuleRes.string.rule_editor_rule_selector_invalid),
+                            tone = AppTagTone.DANGER,
+                        )
+                        AppText(
+                            text = diagnostic.message,
+                            style = AppTextStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
+                            color = AppColors.error,
+                        )
+                    }
                 }
             }
         }
@@ -290,26 +339,51 @@ private fun RuleEditorSelectorSheetContent(
                         text = snippet,
                         onClick = { form.text += snippet },
                         tone = AppTextButtonTone.FILLED,
+                        enabled = editable,
                     )
                 }
             }
         }
         item {
             val templateLabels = SELECTOR_TEMPLATE_RES_IDS.map { (labelResId, _) ->
-                AppBottomSheetState.resolveString(labelResId)
+                stringResource(labelResId)
             }
             // 试匹配、快照、模板与格式化统一为弹层灰底设置行卡片，行间分隔线由 COUI 列表分组绘制。
             AppCard(modifier = Modifier.fillMaxWidth()) {
                 AppListGroup {
                     item(key = "selector-test") {
-                        AppArrowPreference(
-                            title = AppBottomSheetState.resolveString(RuleRes.string.rule_editor_match_test),
-                            summary = matchSummaryText(match),
-                            // 没有快照时这一行直接变成"点此采集"：不额外加行，避免弹层高度变化把输入框位置顶偏
-                            onClick = {
-                                if (match.snapshots.isEmpty()) onCaptureSnapshot() else onTest(form.text)
-                            },
-                        )
+                        if (actionRunning) {
+                            AppStatusSwitchingPreference(
+                                title = stringResource(RuleRes.string.rule_editor_match_test),
+                                status = stringResource(
+                                    if (capturing) {
+                                        RuleRes.string.rule_editor_action_capturing
+                                    } else {
+                                        RuleRes.string.rule_editor_action_testing
+                                    },
+                                ),
+                                switching = true,
+                            )
+                        } else {
+                            AppArrowPreference(
+                                title = stringResource(RuleRes.string.rule_editor_match_test),
+                                summary = matchSummaryText(match),
+                                enabled = enabled,
+                                // 没有快照时这一行直接变成"点此采集"：不额外加行，避免弹层高度变化把输入框位置顶偏
+                                onClick = {
+                                    if (match.snapshots.isEmpty()) onCaptureSnapshot() else onTest(form.text)
+                                },
+                            )
+                        }
+                    }
+                    if (actionRunning) {
+                        item(key = "selector-action-cancel") {
+                            AppBasicComponent(
+                                title = stringResource(CoreRes.string.rule_editor_cancel),
+                                enabled = true,
+                                onClick = onCancelAction,
+                            )
+                        }
                     }
                     if (match.snapshots.isNotEmpty()) {
                         item(key = "selector-snapshot") {
@@ -317,7 +391,8 @@ private fun RuleEditorSelectorSheetContent(
                             AppDropdownPreference(
                                 items = match.snapshots.map { option -> option.label },
                                 selectedIndex = match.selectedIndex,
-                                title = AppBottomSheetState.resolveString(RuleRes.string.rule_editor_match_snapshot),
+                                title = stringResource(RuleRes.string.rule_editor_match_snapshot),
+                                enabled = editable,
                                 onSelectedIndexChange = { index ->
                                     match.snapshots.getOrNull(index)?.let { option -> onSelectSnapshot(option.id) }
                                 },
@@ -329,8 +404,9 @@ private fun RuleEditorSelectorSheetContent(
                             items = templateLabels,
                             // 模板是一次性动作：行尾不展示取值，列表里也不保留勾选。
                             selectedIndex = -1,
-                            title = AppBottomSheetState.resolveString(RuleRes.string.rule_editor_selector_templates),
+                            title = stringResource(RuleRes.string.rule_editor_selector_templates),
                             showValue = false,
+                            enabled = editable,
                             onSelectedIndexChange = { index ->
                                 SELECTOR_TEMPLATE_RES_IDS.getOrNull(index)?.let { (_, value) -> form.text = value }
                             },
@@ -338,7 +414,8 @@ private fun RuleEditorSelectorSheetContent(
                     }
                     item(key = "selector-format") {
                         AppArrowPreference(
-                            title = AppBottomSheetState.resolveString(RuleRes.string.rule_editor_selector_format),
+                            title = stringResource(RuleRes.string.rule_editor_selector_format),
+                            enabled = editable,
                             // 引擎的打印器会统一空格、括号与关系偏移写法；文本非法时保持原样
                             summary = SelectorDiagnostics.format(debouncedText)?.takeIf { it != debouncedText },
                             onClick = {
@@ -364,22 +441,19 @@ private fun RuleEditorSelectorSheetContent(
         }
         if (match.rows.isNotEmpty()) {
             item {
-                SectionHeading(
-                    titleResId = RuleRes.string.rule_editor_match_nodes,
-                    topSpacing = 0.dp,
-                )
-            }
-            item {
-                AppCard(modifier = Modifier.fillMaxWidth()) {
-                    // 行间分隔线与首末行位置由 COUI 列表分组绘制。
-                    AppListGroup {
-                        match.rows.take(MATCH_ROW_LIMIT).forEach { row ->
-                            item(key = row.index) {
-                                RuleEditorMatchNodeRow(
-                                    row = row,
-                                    authoringRunning = authoring.running,
-                                    onAuthor = { intent -> onAuthorForNode(row.index, intent) },
-                                )
+                AppColumn(modifier = Modifier.padding(bottom = SpaceVerticalXSmall)) {
+                    AppPreferenceCategory(title = stringResource(RuleRes.string.rule_editor_match_nodes))
+                    AppCard(modifier = Modifier.fillMaxWidth()) {
+                        // 行间分隔线与首末行位置由 COUI 列表分组绘制。
+                        AppListGroup {
+                            match.rows.take(MATCH_ROW_LIMIT).forEach { row ->
+                                item(key = row.index) {
+                                    RuleEditorMatchNodeRow(
+                                        row = row,
+                                        authoringRunning = authoring.running,
+                                        onAuthor = { intent -> onAuthorForNode(row.index, intent) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -388,7 +462,7 @@ private fun RuleEditorSelectorSheetContent(
             if (match.truncated) {
                 item {
                     AppText(
-                        text = AppBottomSheetState.resolveString(
+                        text = stringResource(
                             RuleRes.string.rule_editor_match_truncated,
                             MATCH_ROW_LIMIT,
                         ),
@@ -414,7 +488,7 @@ private fun RuleEditorSelectorSheetContent(
 @Composable
 private fun matchSummaryText(match: RuleEditorMatchUiState): String = when {
     match.snapshots.isEmpty() -> stringResource(RuleRes.string.rule_editor_match_no_snapshot)
-    !match.hasResult -> stringResource(RuleRes.string.rule_editor_match_test)
+    !match.hasResult -> stringResource(RuleRes.string.rule_editor_match_not_tested)
     match.oldFormatSnapshot -> stringResource(RuleRes.string.rule_editor_match_old_format)
     match.hasMatch -> stringResource(RuleRes.string.rule_editor_match_hit, match.matchedCount)
     else -> stringResource(RuleRes.string.rule_editor_match_miss)

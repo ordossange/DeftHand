@@ -34,7 +34,6 @@ import com.joker.defthand.core.accessibility.CONTENT_CHANGED
 import com.joker.defthand.core.accessibility.AppVisibilityTracker
 import com.joker.defthand.feature.rule.api.state.RuleSubscriptionState
 import com.joker.defthand.core.accessibility.STATE_CHANGED
-import com.joker.defthand.core.accessibility.safeSource
 import com.joker.defthand.core.accessibility.isUseful
 import com.joker.defthand.feature.rule.api.model.lastTriggerTime
 import com.joker.defthand.feature.rule.api.model.appChangeTime
@@ -70,6 +69,7 @@ class A11yRuleEngine(private val service: A11yCommonImpl) {
             val summary = RuleSubscriptionState.ruleSummaryFlow.value
             summary.globalRules.isNotEmpty() || summary.appIdToRules.isNotEmpty()
         },
+        blocked = { currentAppBlocked },
     )
     private val hasOthersService get() = A11yRuntime.hasOtherChannel(service)
 
@@ -150,7 +150,11 @@ class A11yRuleEngine(private val service: A11yCommonImpl) {
             return
         }
         recordA11yEventLog(event)
-        onA11yFeatEvent(event)
+        val eventAppId = event.packageName?.toString().orEmpty()
+        val eventBlocked = isAppBlocked(eventAppId)
+        if (!eventBlocked) {
+            onA11yFeatEvent(event)
+        }
         if (event.eventType == CONTENT_CHANGED) {
             if (!isScreenInteractive) return
             if (event.packageName == SYSTEM_UI_APP_ID && event.packageName != currentTopActivity.appId) {
@@ -180,13 +184,14 @@ class A11yRuleEngine(private val service: A11yCommonImpl) {
             }
             lastContentEventTime = now
         }
-        // 无匹配任务时仅保留窗口切换元数据，不发起无障碍节点请求。
+        // 事件源节点只在查询线程读取，主线程不发起跨进程无障碍查询，
+        // 避免与输入法等待 InputConnection 形成互相阻塞。
         val a11yEvent = A11yEvent(
             type = event.eventType,
             time = now,
-            appId = event.packageName.toString(),
+            appId = eventAppId,
             name = event.className.toString(),
-            source = gate.ifMatching { event.safeSource },
+            source = null,
         )
         lastEventTime = event.eventTime
         if (event.eventType == STATE_CHANGED) {
@@ -213,6 +218,13 @@ class A11yRuleEngine(private val service: A11yCommonImpl) {
         }
         if (!gate.eventsEnabled) return
         val latestEvent = consumedEvents.last()
+        if (isAppBlocked(latestEvent.appId)) {
+            // 局部关闭只更新窗口元数据，不读取节点、不执行动作
+            if (latestEvent.type == STATE_CHANGED && isActivity(latestEvent.appId, latestEvent.name)) {
+                A11yState.updateTopActivity(latestEvent.appId, latestEvent.name)
+            }
+            return
+        }
         if (!gate.matchingEnabled) {
             // 匹配关闭时界面记录只依赖合法的窗口切换元数据，不查询输入法或活动窗口节点。
             if (latestEvent.type == STATE_CHANGED && isActivity(latestEvent.appId, latestEvent.name)) {
@@ -437,6 +449,10 @@ class A11yRuleEngine(private val service: A11yCommonImpl) {
             if (byEvent != null) {
                 a11yContext.clearNodeCache(lastNode)
             }
+        }
+        // 事件不携带源节点时每轮只读取一次活跃窗口根节点，后续规则复用并刷新。
+        if (lastNode == null) {
+            lastNode = getTimeoutActiveWindow()
         }
         for (rule in activityRule.priorityRules) {
             if (!gate.matchingEnabled) return

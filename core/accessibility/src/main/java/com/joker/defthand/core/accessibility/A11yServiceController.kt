@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.ContentObserver
+import android.os.Process
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.joker.defthand.core.foundation.context.AppRuntimeContext
@@ -41,16 +43,25 @@ object A11yServiceController {
     private const val RESTART_GAP_MILLIS = 1000L
 
     /** 写入服务列表后等待系统拉起服务的时间。 */
-    private const val START_WAIT_MILLIS = 3000L
+    private const val START_WAIT_MILLIS = 8000L
 
     /** 启动冷却窗口，窗口内不重复写入安全设置，避免连续拉起把正在连接的实例杀掉重建。 */
-    private const val START_COOLDOWN_MILLIS = 5000L
+    private const val START_COOLDOWN_MILLIS = 10_000L
+
+    /** 应用安装更新后等待系统完成强停清理的时间，避免恢复写入与系统移除服务竞态。 */
+    private const val UPDATE_SETTLE_MILLIS = 10_000L
+
+    /** 进程启动后等待系统处理上一次强停清理的时间。 */
+    private const val PROCESS_START_SETTLE_MILLIS = 3_000L
 
     /** 启动互斥，并发调用串行化，不会交错执行移除与添加。 */
     private val startMutex = Mutex()
 
     /** 最近一次写入服务列表的时间。 */
     private var lastStartAttemptAt = 0L
+
+    /** 进程启动时刻，用于计算启动静默期。 */
+    private val processStartElapsedMillis: Long by lazy { Process.getStartElapsedRealtime() }
 
     private const val ENABLED_ACCESSIBILITY_SERVICES_SEPARATOR = ':'
 
@@ -170,22 +181,55 @@ object A11yServiceController {
      * @return 本次调用结束时服务是否已连接
      * @author Joker.X
      */
-    suspend fun startService(): Boolean = startMutex.withLock {
-        val component = A11yPresence.serviceComponent ?: return@withLock false
-        if (A11yPresence.running.value) return@withLock true
-        // 冷却期内视为已在拉起，直接返回当前运行态，不重复写设置
-        if (System.currentTimeMillis() - lastStartAttemptAt < START_COOLDOWN_MILLIS) {
-            return@withLock A11yPresence.running.value
+    suspend fun startService(): Boolean {
+        if (A11yPresence.running.value) return true
+        val settleDelay = restoreSettleDelayMillis()
+        if (settleDelay > 0) {
+            AppLogger.d("无障碍恢复延迟", "等待系统清理完成", settleDelay)
+            delay(settleDelay.milliseconds)
         }
-        lastStartAttemptAt = System.currentTimeMillis()
-        putSecureInt(Settings.Secure.ACCESSIBILITY_ENABLED, 1)
-        val names = readEnabledServices().toMutableSet()
-        if (names.add(component)) writeEnabledServices(names)
-        val started = awaitRunning()
-        if (!started) {
-            AppLogger.d("开启无障碍失败", "可能被系统限制修改安全设置")
+        return startMutex.withLock {
+            val component = A11yPresence.serviceComponent ?: return@withLock false
+            if (A11yPresence.running.value) return@withLock true
+            // 冷却期内视为已在拉起，直接返回当前运行态，不重复写设置
+            if (System.currentTimeMillis() - lastStartAttemptAt < START_COOLDOWN_MILLIS) {
+                return@withLock A11yPresence.running.value
+            }
+            lastStartAttemptAt = System.currentTimeMillis()
+            putSecureInt(Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+            val names = readEnabledServices().toMutableSet()
+            if (names.add(component)) writeEnabledServices(names)
+            val started = awaitRunning()
+            if (!started) {
+                AppLogger.d("开启无障碍失败", "可能被系统限制修改安全设置")
+            }
+            started
         }
-        started
+    }
+
+    /**
+     * 计算自动恢复无障碍服务前的静默等待时间。
+     *
+     * 应用安装更新或强制停止后，系统会异步移除该应用的无障碍服务并回写安全设置。
+     * 若进程立即写回服务列表，系统随后完成的清理会移除刚写入的组件，
+     * 使已排队的绑定在初始化阶段立即解绑，产生短命服务实例并残留系统侧 Binder 引用。
+     *
+     * @return 需要等待的毫秒数，无需等待时为 0
+     * @author Joker.X
+     */
+    private fun restoreSettleDelayMillis(): Long {
+        val application = AppRuntimeContext.application
+        val lastUpdateTime = runCatching {
+            application.packageManager.getPackageInfo(application.packageName, 0).lastUpdateTime
+        }.getOrDefault(0L)
+        // 安装时间剩余窗口限制在常量内，避免系统时钟偏差导致长时间阻塞恢复
+        val updateRemaining = (lastUpdateTime + UPDATE_SETTLE_MILLIS - System.currentTimeMillis())
+            .coerceIn(0L, UPDATE_SETTLE_MILLIS)
+        val processAge = (SystemClock.elapsedRealtime() - processStartElapsedMillis)
+            .coerceAtLeast(0L)
+        val processRemaining = (PROCESS_START_SETTLE_MILLIS - processAge)
+            .coerceAtLeast(0L)
+        return maxOf(updateRemaining, processRemaining)
     }
 
     /**
@@ -198,6 +242,12 @@ object A11yServiceController {
      */
     suspend fun restartService(): Boolean = startMutex.withLock {
         val component = A11yPresence.serviceComponent ?: return@withLock false
+        // 服务未连接时系统可能仍处于绑定流程，此时移除组件会中断旧服务的初始化并触发重建，
+        // 旧服务实例可能被系统侧残留的 Binder 代理长期持有，因此只允许在已连接状态下重启。
+        if (!A11yPresence.running.value) {
+            AppLogger.d("重启无障碍跳过", "服务尚未连接")
+            return@withLock false
+        }
         val names = readEnabledServices().toMutableSet()
         if (names.remove(component)) {
             writeEnabledServices(names)
@@ -248,9 +298,15 @@ object A11yServiceController {
         val value = services.joinToString(ENABLED_ACCESSIBILITY_SERVICES_SEPARATOR.toString()) {
             it.flattenToShortString()
         }
+        val resolver = AppRuntimeContext.application.contentResolver
+        val current = Settings.Secure.getString(
+            resolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+        )
+        if (current == value) return
         runCatching {
             Settings.Secure.putString(
-                AppRuntimeContext.application.contentResolver,
+                resolver,
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
                 value,
             )
@@ -265,8 +321,10 @@ object A11yServiceController {
      * @author Joker.X
      */
     private fun putSecureInt(name: String, value: Int) {
+        val resolver = AppRuntimeContext.application.contentResolver
+        if (Settings.Secure.getInt(resolver, name, 0) == value) return
         runCatching {
-            Settings.Secure.putInt(AppRuntimeContext.application.contentResolver, name, value)
+            Settings.Secure.putInt(resolver, name, value)
         }.onFailure { AppLogger.d("写入安全设置失败", name, it) }
     }
 
