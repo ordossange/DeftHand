@@ -39,6 +39,9 @@ androidxComposeMaterial3Adaptive = "1.3.0"
 # AndroidX Navigation3: https://developer.android.com/jetpack/androidx/releases/navigation3
 navigation3 = "1.2.2"
 
+# Mochi Compose 页面转场与主题桥接: https://github.com/feice11/mochi-compose
+mochi = "0.7.0"
+
 # AndroidX NavigationEvent: https://developer.android.com/jetpack/androidx/releases/navigationevent
 navigationevent = "1.2.0"
 
@@ -151,10 +154,6 @@ shizuku = "13.1.5"
 # https://github.com/valentinilk/compose-shimmer
 composeShimmer = "1.5.0"
 
-# Lottie 动画
-# https://github.com/airbnb/lottie
-lottie = "6.7.1"
-
 # 图片浏览与缩放: https://github.com/jvziyaoyao/scale
 # 用途: 公共图片查看页的双指缩放、拖动平移、双击放大与多图切换手势
 # 位置: feature/common/impl 图片查看页
@@ -231,6 +230,10 @@ androidx-navigationevent-compose = { module = "androidx.navigationevent:navigati
 androidx-collection = { module = "androidx.collection:collection", version.ref = "collection" }
 androidx-lifecycle-viewmodel-navigation3 = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-navigation3", version.ref = "lifecycleViewModelNavigation3" }
 
+# Mochi Compose 页面转场与主题桥接
+mochi-navigation3 = { module = "io.github.feice11:mochi-navigation3", version.ref = "mochi" }
+mochi-material3 = { module = "io.github.feice11:mochi-material3", version.ref = "mochi" }
+
 # build-logic 约定插件所需的构建插件构件
 android-gradlePlugin = { group = "com.android.tools.build", name = "gradle", version.ref = "agp" }
 kotlin-gradlePlugin = { group = "org.jetbrains.kotlin", name = "kotlin-gradle-plugin", version.ref = "kotlin" }
@@ -303,7 +306,6 @@ xxpermissions = { module = "com.github.getActivity:XXPermissions", version.ref =
 
 # 骨架屏
 compose-shimmer = { module = "com.valentinilk.shimmer:compose-shimmer", version.ref = "composeShimmer" }
-lottie-compose = { module = "com.airbnb.android:lottie-compose", version.ref = "lottie" }
 
 # 规则引擎执行通道
 # priv-kit 特权运行时（Shizuku/ADB/Root 拉起特权进程）

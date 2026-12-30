@@ -9,8 +9,10 @@ import com.joker.defthand.feature.ai.api.model.agent.ConversationMessage
 import com.joker.defthand.feature.ai.api.model.agent.ModelConfig
 import com.joker.defthand.feature.ai.api.repository.AiConversationMessageRepository
 import com.joker.defthand.feature.ai.api.repository.AiConversationRepository
+import com.joker.defthand.feature.ai.impl.markdown.text
 import com.joker.defthand.feature.ai.impl.model.AiChatEntry
 import com.joker.defthand.feature.ai.impl.model.AiChatTranscriptMapper
+import com.joker.defthand.feature.ai.impl.model.rowId
 import com.joker.defthand.feature.ai.impl.runtime.agent.coordinator.AgentRunCoordinator
 import com.joker.defthand.feature.ai.impl.runtime.agent.coordinator.AgentRunMessage
 import com.joker.defthand.feature.ai.impl.runtime.agent.coordinator.AgentRunPhase
@@ -19,10 +21,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import com.joker.defthand.feature.ai.impl.markdown.text
-import com.joker.defthand.feature.ai.impl.model.rowId
+import kotlinx.coroutines.withContext
 
 /**
  * 对话消息落库器。
@@ -113,10 +115,13 @@ internal class AiChatTranscriptRecorder @Inject constructor(
     suspend fun load(conversationId: String?): List<AiChatEntry> {
         if (conversationId.isNullOrBlank()) return emptyList()
         return try {
-            AiChatTranscriptMapper.toEntries(
-                conversationId = conversationId,
-                rows = messageRepository.messages(conversationId),
-            )
+            // 历史记录的反序列化与轮次合并不占用侧栏动画的主线程。
+            withContext(Dispatchers.Default) {
+                AiChatTranscriptMapper.toEntries(
+                    conversationId = conversationId,
+                    rows = messageRepository.messages(conversationId),
+                )
+            }
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (error: Throwable) {
@@ -240,7 +245,10 @@ internal class AiChatTranscriptRecorder @Inject constructor(
             val selected = rows.subList(0, endIndex)
             if (selected.isEmpty()) return null
             val title = conversationRepository.findConversation(conversationId)?.title
-            val newConversationId = conversationRepository.createConversation(title)
+            val newConversationId = conversationRepository.createConversation(
+                title = title,
+                parentConversationId = conversationId,
+            )
             messageRepository.replaceTranscript(
                 conversationId = newConversationId,
                 fromSortIndex = 0,

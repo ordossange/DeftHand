@@ -33,9 +33,9 @@ android {
         // 最终安装包 ID
         applicationId = "com.joker.defthand"
         // 递增的内部版本号（YYMMDDNN）
-        versionCode = 26122401
+        versionCode = 26122901
         // 显示给用户的版本名称
-        versionName = "1.0.0-beta.3"
+        versionName = "1.0.0-beta.4"
 
         // 仅包括中文和英文必要的语言资源
         androidResources {
@@ -169,10 +169,13 @@ dependencies {
     // ── 导航 ──
     implementation(libs.androidx.navigation3.runtime)
     implementation(libs.androidx.lifecycle.viewmodel.navigation3)
+    implementation(libs.mochi.navigation3)
 
     // ── 主题与页面录制 ──
     implementation(libs.coui.ui)
     implementation(libs.coui.blur)
+    // 使用宿主主题桥接，避免默认调色器与 COUI 的 MaterialKolor 版本冲突。
+    implementation(libs.mochi.material3)
 
     // ── 日志 ──
     implementation(libs.timber)

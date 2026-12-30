@@ -1,5 +1,6 @@
 package com.joker.defthand.feature.ai.impl.view
 
+import com.joker.defthand.core.ui.component.preference.AppPreferenceCategory
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
@@ -14,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.joker.defthand.core.base.form.FormConfirmation
@@ -51,7 +51,6 @@ import com.joker.defthand.core.ui.component.preference.AppDropdownPreference
 import com.joker.defthand.core.ui.component.preference.AppPreferenceIcon
 import com.joker.defthand.core.ui.component.preference.AppSwitchPreference
 import com.joker.defthand.core.ui.component.scaffold.AppScaffold
-import com.joker.defthand.core.ui.component.section.SectionHeading
 import com.joker.defthand.core.ui.component.text.AppText
 import com.joker.defthand.core.ui.component.text.AppTextLevel
 import com.joker.defthand.feature.ai.api.R as AiRes
@@ -80,7 +79,7 @@ import com.joker.defthand.feature.ai.impl.state.ImageGenSettingsUiState
 import com.joker.defthand.feature.ai.impl.viewmodel.ImageGenField
 import com.joker.defthand.feature.ai.impl.viewmodel.ImageGenGallerySummary
 import com.joker.defthand.feature.ai.impl.viewmodel.ImageGenSettingsViewModel
-import com.joker.defthand.feature.common.api.navigation.CommonNavigator
+import com.joker.defthand.feature.common.api.image.ImagePreview
 import java.util.Locale
 
 /**
@@ -407,13 +406,8 @@ private fun imageGenSettingsContent(
     )
     val enabled = !saving && !feedback.testing
     return buildMap<String, @Composable () -> Unit> {
-        put("enable-title") {
-            SectionHeading(
-                titleResId = ImplRes.string.imagegen_section_general,
-                topSpacing = 0.dp,
-            )
-        }
         put("enable") {
+            AppPreferenceCategory(title = stringResource(ImplRes.string.imagegen_section_general))
             AppCard(modifier = Modifier.fillMaxWidth()) {
                 AppSwitchPreference(
                     title = stringResource(ImplRes.string.imagegen_enable_title),
@@ -425,10 +419,8 @@ private fun imageGenSettingsContent(
                 )
             }
         }
-        put("service-title") {
-            SectionHeading(titleResId = ImplRes.string.imagegen_section_service)
-        }
         put("service") {
+            AppPreferenceCategory(title = stringResource(ImplRes.string.imagegen_section_service))
             AppCard(modifier = Modifier.fillMaxWidth()) {
                 AppListGroup {
                     item {
@@ -509,10 +501,8 @@ private fun imageGenSettingsContent(
                 )
             }
         }
-        put("connection-title") {
-            SectionHeading(titleResId = ImplRes.string.imagegen_section_connection)
-        }
         put("model") {
+            AppPreferenceCategory(title = stringResource(ImplRes.string.imagegen_section_connection))
             AppInputView(
                 value = currentModel,
                 errorMessage = errors[ImageGenField.Model]?.let { stringResource(it) }.orEmpty(),
@@ -786,10 +776,8 @@ private fun imageGenSettingsContent(
                 }
             }
         }
-        put("defaults-title") {
-            SectionHeading(titleResId = ImplRes.string.imagegen_section_defaults)
-        }
         put("defaults") {
+            AppPreferenceCategory(title = stringResource(ImplRes.string.imagegen_section_defaults))
             AppCard(modifier = Modifier.fillMaxWidth()) {
                 AppListGroup {
                     item {
@@ -875,10 +863,8 @@ private fun imageGenSettingsContent(
                 }
             }
         }
-        put("trial-title") {
-            SectionHeading(titleResId = ImplRes.string.imagegen_section_trial)
-        }
         put("trial") {
+            AppPreferenceCategory(title = stringResource(ImplRes.string.imagegen_section_trial))
             AppFormAsyncAction(
                 title = stringResource(ImplRes.string.imagegen_action_test),
                 status = stringResource(
@@ -896,10 +882,8 @@ private fun imageGenSettingsContent(
                 TestPreviewCard(record = feedback.previewRecord)
             }
         }
-        put("gallery-title") {
-            SectionHeading(titleResId = ImplRes.string.imagegen_section_local_images)
-        }
         put("gallery") {
+            AppPreferenceCategory(title = stringResource(ImplRes.string.imagegen_section_local_images))
             AppCard(modifier = Modifier.fillMaxWidth()) {
                 AppArrowPreference(
                     title = stringResource(ImplRes.string.imagegen_open_gallery),
@@ -914,6 +898,7 @@ private fun imageGenSettingsContent(
                     },
                     startAction = { AppPreferenceIcon(AiRes.drawable.ic_tabler_photo) },
                     enabled = enabled,
+                    containerTransform = true,
                     onClick = {
                         onRefreshGallery()
                         AiNavigator.toImageGenGallery()
@@ -1003,18 +988,18 @@ internal fun linkedEndpointDisplay(
  */
 @Composable
 private fun TestPreviewCard(record: GeneratedImageRecord) {
+    val preview = ImagePreview(listOf(record.filePath), "generation-test:${record.id}")
     AppCard(
         modifier = Modifier.fillMaxWidth(),
-        onClick = { CommonNavigator.toImageViewer(images = listOf(record.filePath)) },
+        onClick = preview::open,
     ) {
         AppRow(
             padding = SpacePaddingLarge,
             horizontalArrangement = Arrangement.spacedBy(SpaceVerticalSmall),
         ) {
             GeneratedImageTile(
-                filePath = record.filePath,
+                preview = preview,
                 modifier = Modifier.fillMaxWidth(0.35f).aspectRatio(1f),
-                onClick = { CommonNavigator.toImageViewer(images = listOf(record.filePath)) },
             )
             AppColumn(verticalArrangement = Arrangement.spacedBy(SpaceVerticalXSmall)) {
                 AppText(

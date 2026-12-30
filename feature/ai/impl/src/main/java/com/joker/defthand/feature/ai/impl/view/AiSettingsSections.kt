@@ -1,31 +1,12 @@
 package com.joker.defthand.feature.ai.impl.view
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import com.joker.defthand.core.ui.component.preference.AppButtonPreference
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
-import com.joker.defthand.core.designsystem.component.AppRow
-import com.joker.defthand.core.designsystem.theme.AppColors
-import com.joker.defthand.core.designsystem.theme.CommonIcon
-import com.joker.defthand.core.designsystem.theme.ShapeXSmall
-import com.joker.defthand.core.designsystem.theme.SizeIconBadge
-import com.joker.defthand.core.designsystem.theme.SizeIconEntry
-import com.joker.defthand.core.designsystem.theme.SpaceHorizontalMedium
-import com.joker.defthand.core.designsystem.theme.SpaceHorizontalXSmall
-import com.joker.defthand.core.designsystem.theme.SpaceVerticalSmall
-import com.joker.defthand.core.designsystem.theme.SpaceVerticalXSmall
 import com.joker.defthand.core.resource.R as CoreRes
-import com.joker.defthand.core.ui.component.text.AppText
-import com.joker.defthand.core.ui.component.text.AppTextLevel
 import com.joker.defthand.core.ui.component.list.AppListGroup
 import com.joker.defthand.core.ui.component.list.animatedListItem
 import com.joker.defthand.core.ui.component.preference.AppArrowPreference
@@ -43,13 +24,13 @@ import com.joker.defthand.core.ui.component.card.AppCard
 /**
  * 模型管理分组：固定入口，标题始终为「模型管理」，摘要展示当前选中的模型。
  *
- * 整行进入模型管理页；行内底部通过 [switchContent] 提供「切换模型」操作，位置与工具列表的
- * 权限操作一致。端侧模型额外提供性能调节入口。
+ * 正文进入模型管理，右侧按钮独立打开模型选择弹层。端侧模型额外提供性能调节入口。
  *
  * @param current 当前模型摘要
  * @param onManage 打开模型管理
  * @param onTune 打开端侧模型性能调节
- * @param switchContent 行内「切换模型」操作，由调用方注入弹层锚点
+ * @param onSwitch 切换当前模型
+ * @param picker 锚定模型管理行的选择弹层
  * @author Joker.X
  */
 @Composable
@@ -57,98 +38,38 @@ internal fun AiSettingsModelCard(
     current: AiSettingsCurrentModel,
     onManage: () -> Unit,
     onTune: () -> Unit,
-    switchContent: @Composable () -> Unit = {},
+    onSwitch: () -> Unit,
+    picker: @Composable () -> Unit,
 ) {
     // 当前模型说明：来源 + 模型名；空状态回落未选择文案。
     val modelSummary = listOf(current.sourceLabel, current.name)
         .filter { it.isNotBlank() }
         .joinToString(" · ")
         .ifBlank { stringResource(AiRes.string.ai_settings_model_none) }
-    // 行数随云端/端侧切换增减，卡片高度由 animateContentSize 过渡，与项目其它设置卡片一致。
-    AppCard(modifier = Modifier.fillMaxWidth().animateContentSize()) {
+    AppCard(modifier = Modifier.fillMaxWidth()) {
         AppListGroup {
-            item {
-                // 主行进入模型管理，行内底部保留切换模型操作。
-                AppRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(role = Role.Button, onClick = onManage)
-                        .padding(horizontal = SpaceHorizontalMedium, vertical = SpaceVerticalSmall),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AppPreferenceIcon(AiImplRes.drawable.ic_tabler_cpu_2)
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(start = SpaceHorizontalMedium),
-                        verticalArrangement = Arrangement.spacedBy(SpaceVerticalXSmall),
-                    ) {
-                        AppText(
-                            text = stringResource(AiRes.string.ai_settings_model_management),
-                            level = AppTextLevel.BODY,
-                            color = AppColors.onSurface,
-                        )
-                        AppText(
-                            text = modelSummary,
-                            level = AppTextLevel.SECONDARY,
-                            color = AppColors.onSurfaceContainerVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        switchContent()
-                    }
-                    CommonIcon(
-                        resId = CoreRes.drawable.ic_tabler_chevron_right,
-                        size = SizeIconEntry,
-                        tint = AppColors.onSurfaceVariantSummary,
+            item(key = "model-management") {
+                Box {
+                    AppButtonPreference(
+                        title = stringResource(AiRes.string.ai_settings_model_management),
+                        summary = modelSummary,
+                        buttonText = stringResource(AiRes.string.ai_settings_switch_model),
+                        onButtonClick = onSwitch,
+                        containerTransform = true,
+                        onClick = onManage,
                     )
+                    picker()
                 }
             }
-            if (current.localModel != null) {
-                item {
-                    AppArrowPreference(
-                        title = stringResource(AiRes.string.ai_model_tune),
-                        summary = stringResource(AiRes.string.ai_settings_model_tune_summary),
-                        startAction = {
-                            AppPreferenceIcon(CoreRes.drawable.ic_tabler_adjustments_horizontal)
-                        },
-                        onClick = onTune,
-                    )
-                }
+            animatedListItem("model-tune", current.localModel != null) {
+                AppArrowPreference(
+                    title = stringResource(AiRes.string.ai_model_tune),
+                    summary = stringResource(AiRes.string.ai_settings_model_tune_summary),
+                    startAction = { AppPreferenceIcon(CoreRes.drawable.ic_tabler_adjustments_horizontal) },
+                    onClick = onTune,
+                )
             }
         }
-    }
-}
-
-/**
- * 行内「切换模型」操作。
- *
- * 样式与工具列表底部的权限操作一致：主色小字 + 箭头，仅占用文字宽度。
- * 点击由调用方展开模型选择弹层。
- *
- * @param onClick 打开模型选择弹层
- * @author Joker.X
- */
-@Composable
-internal fun AiSettingsModelSwitchAction(onClick: () -> Unit) {
-    AppRow(
-        modifier = Modifier
-            .clip(ShapeXSmall)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = SpaceVerticalXSmall),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(SpaceHorizontalXSmall),
-    ) {
-        AppText(
-            text = stringResource(AiRes.string.ai_settings_switch_model),
-            level = AppTextLevel.CAPTION,
-            color = AppColors.primary,
-        )
-        CommonIcon(
-            resId = CoreRes.drawable.ic_tabler_chevron_right,
-            size = SizeIconBadge,
-            tint = AppColors.primary,
-        )
     }
 }
 
@@ -192,6 +113,7 @@ internal fun AiSettingsConversationCard(
                     title = stringResource(AiRes.string.ai_settings_conversation_title),
                     summary = stringResource(AiRes.string.ai_settings_conversation_title_summary),
                     startAction = { AppPreferenceIcon(AiImplRes.drawable.ic_tabler_typography) },
+                    containerTransform = true,
                     onClick = { AiNavigator.toConversationTitleSettings() },
                 )
             }
@@ -221,6 +143,7 @@ internal fun AiSettingsConversationCard(
                     title = stringResource(AiRes.string.ai_settings_memory),
                     summary = stringResource(AiRes.string.ai_settings_memory_summary),
                     startAction = { AppPreferenceIcon(AiRes.drawable.ic_tabler_database) },
+                    containerTransform = true,
                     onClick = { AiNavigator.toMemory() },
                 )
             }
@@ -241,6 +164,7 @@ internal fun AiSettingsVoiceCard() {
                 AppArrowPreference(
                     title = stringResource(AiRes.string.ai_settings_speech_input),
                     startAction = { AppPreferenceIcon(AiRes.drawable.ic_tabler_microphone) },
+                    containerTransform = true,
                     onClick = { AiNavigator.toSpeechInputSettings() },
                 )
             }
@@ -248,6 +172,7 @@ internal fun AiSettingsVoiceCard() {
                 AppArrowPreference(
                     title = stringResource(AiRes.string.ai_settings_speech_output),
                     startAction = { AppPreferenceIcon(AiRes.drawable.ic_tabler_volume) },
+                    containerTransform = true,
                     onClick = { AiNavigator.toSpeechOutputSettings() },
                 )
             }
@@ -256,10 +181,11 @@ internal fun AiSettingsVoiceCard() {
 }
 
 /**
- * 工具与权限分组：工具目录与决定模型可用能力的四类二级配置。
+ * 工具目录与精简模式设置。
  *
- * 每项都在二级页面内完成开关与权限管理，本页只保留入口；五类入口属于同一类集合，共用一个卡片。
- *
+ * @param compactMode 是否使用精简模式
+ * @param compactModeForced 当前模型是否强制精简模式
+ * @param onCompactModeChange 更新精简模式
  * @author Joker.X
  */
 @Composable
@@ -275,6 +201,7 @@ internal fun AiSettingsToolsCard(
                     title = stringResource(AiRes.string.ai_settings_tools_list),
                     summary = stringResource(AiRes.string.ai_settings_tools_list_summary),
                     startAction = { AppPreferenceIcon(AiImplRes.drawable.ic_tabler_tool) },
+                    containerTransform = true,
                     onClick = { AiNavigator.toTools() },
                 )
             }
@@ -288,12 +215,22 @@ internal fun AiSettingsToolsCard(
                     onCheckedChange = onCompactModeChange,
                 )
             }
+        }
+    }
+}
+
+/** 技能、外部工具和辅助服务的配置入口。 */
+@Composable
+internal fun AiSettingsExtensionsCard() {
+    AppCard {
+        AppListGroup {
             item {
                 // 技能列表与工具列表同级：两者都决定模型这一轮能用哪些能力。
                 AppArrowPreference(
                     title = stringResource(AiImplRes.string.ai_settings_skills),
                     summary = stringResource(AiImplRes.string.ai_settings_skills_summary),
                     startAction = { AppPreferenceIcon(AiImplRes.drawable.ic_tabler_puzzle) },
+                    containerTransform = true,
                     onClick = { AiNavigator.toSkills() },
                 )
             }
@@ -303,6 +240,7 @@ internal fun AiSettingsToolsCard(
                     title = stringResource(AiImplRes.string.ai_mcp_settings_entry),
                     summary = stringResource(AiImplRes.string.ai_mcp_settings_summary),
                     startAction = { AppPreferenceIcon(AiImplRes.drawable.ic_tabler_server) },
+                    containerTransform = true,
                     onClick = { AiNavigator.toMcpServers() },
                 )
             }
@@ -312,6 +250,7 @@ internal fun AiSettingsToolsCard(
                     title = stringResource(AiImplRes.string.ai_subagent_settings_entry),
                     summary = stringResource(AiImplRes.string.ai_subagent_settings_summary),
                     startAction = { AppPreferenceIcon(AiImplRes.drawable.ic_tabler_users) },
+                    containerTransform = true,
                     onClick = { AiNavigator.toSubagents() },
                 )
             }
@@ -320,6 +259,7 @@ internal fun AiSettingsToolsCard(
                 AppArrowPreference(
                     title = stringResource(AiImplRes.string.ai_web_tools_entry),
                     startAction = { AppPreferenceIcon(AiImplRes.drawable.ic_tabler_world) },
+                    containerTransform = true,
                     onClick = { AiNavigator.toWebTools() },
                 )
             }
@@ -329,6 +269,7 @@ internal fun AiSettingsToolsCard(
                     title = stringResource(AiImplRes.string.imagegen_settings_entry),
                     summary = stringResource(AiImplRes.string.imagegen_settings_summary),
                     startAction = { AppPreferenceIcon(AiRes.drawable.ic_tabler_photo) },
+                    containerTransform = true,
                     onClick = { AiNavigator.toImageGenSettings() },
                 )
             }
@@ -366,6 +307,7 @@ internal fun AiSettingsDisplayCard(
                 AppArrowPreference(
                     title = stringResource(AiRes.string.ai_island_settings),
                     startAction = { AppPreferenceIcon(AiImplRes.drawable.ic_tabler_bell) },
+                    containerTransform = true,
                     onClick = onIslandSettingsClick,
                 )
             }
@@ -437,7 +379,7 @@ internal fun AiSettingsAutomationCard(
                         // 菜单项按识别方式给出综合、节点与视觉图标。
                         itemIcons = RecognitionMode.entries.map {
                             when (it) {
-                                RecognitionMode.AUTO -> AiImplRes.drawable.ic_tabler_arrows_split_2
+                                RecognitionMode.AUTO -> CoreRes.drawable.ic_tabler_arrows_split_2
                                 RecognitionMode.NODE -> AiImplRes.drawable.ic_tabler_hierarchy
                                 RecognitionMode.VISION -> AiImplRes.drawable.ic_tabler_eye
                             }

@@ -1,7 +1,5 @@
 package com.joker.defthand.feature.ai.impl.view
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
@@ -18,7 +16,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,8 +31,6 @@ import com.joker.defthand.core.designsystem.component.AppRow
 import com.joker.defthand.core.designsystem.theme.AppColors
 import com.joker.defthand.core.designsystem.theme.AppTheme
 import com.joker.defthand.core.designsystem.theme.CommonIcon
-import com.joker.defthand.core.designsystem.theme.ShapeCircle
-import com.joker.defthand.core.designsystem.theme.SizeIconCompact
 import com.joker.defthand.core.designsystem.component.SpaceVerticalSmall
 import com.joker.defthand.core.designsystem.component.SpaceVerticalXSmall
 import com.joker.defthand.core.designsystem.theme.SpaceHorizontalLarge
@@ -62,7 +57,7 @@ import com.joker.defthand.feature.ai.impl.markdown.text
 import com.joker.defthand.feature.ai.impl.runtime.imagegen.GeneratedImageRecord
 import com.joker.defthand.feature.ai.impl.state.ImageGenGalleryUiState
 import com.joker.defthand.feature.ai.impl.viewmodel.ImageGenGalleryViewModel
-import com.joker.defthand.feature.common.api.navigation.CommonNavigator
+import com.joker.defthand.feature.common.api.image.ImagePreview
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -231,6 +226,7 @@ private fun ImageGenGalleryContent(
     onSave: (GeneratedImageRecord) -> Unit,
     onShare: (GeneratedImageRecord) -> Unit,
 ) {
+    val paths = remember(records) { records.map { it.filePath } }
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val columns = (maxWidth / 172.dp).toInt().coerceIn(2, 4)
         LazyVerticalGrid(
@@ -252,8 +248,9 @@ private fun ImageGenGalleryContent(
             }
             itemsIndexed(records, key = { _, record -> record.id }) { index, record ->
                 GalleryRecordCard(
+                    modifier = Modifier.animateItem(),
                     record = record,
-                    onClick = { CommonNavigator.toImageViewer(records.map { it.filePath }, index) },
+                    preview = ImagePreview(paths, "generation-gallery", index),
                     onDelete = { onDelete(record) },
                     onSave = { onSave(record) },
                     onShare = { onShare(record) },
@@ -264,14 +261,21 @@ private fun ImageGenGalleryContent(
 }
 
 /**
- * 图库单张记录卡片，包含图片、提示词摘要、生成时间与保存、分享、删除入口。
+ * 图库单张记录卡片。
+ * @param modifier 网格布局及进出动画
+ * @param record 生图记录
+ * @param preview 图库缩略图与查看页的绑定
+ * @param onDelete 删除记录
+ * @param onSave 保存到相册
+ * @param onShare 分享图片
  *
  * @author Joker.X
  */
 @Composable
 private fun GalleryRecordCard(
+    modifier: Modifier,
     record: GeneratedImageRecord,
-    onClick: () -> Unit,
+    preview: ImagePreview,
     onDelete: () -> Unit,
     onSave: () -> Unit,
     onShare: () -> Unit,
@@ -279,33 +283,23 @@ private fun GalleryRecordCard(
     val dateLabel = remember(record.createdAt) {
         SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(Date(record.createdAt))
     }
-    AppCard(modifier = Modifier.fillMaxWidth()) {
+    AppCard(modifier = modifier.fillMaxWidth()) {
         AppBox {
             GeneratedImageTile(
-                filePath = record.filePath,
+                preview = preview,
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f),
-                onClick = onClick,
             )
-            AppBox(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(SpaceVerticalXSmall)
-                    .size(32.dp)
-                    .clip(ShapeCircle)
-                    .background(AppColors.surfaceContainerHighest)
-                    .clickable(onClick = onDelete),
-                contentAlignment = Alignment.Center,
-                fillMaxWidth = false,
-            ) {
-                CommonIcon(
-                    painter = painterResource(CoreRes.drawable.ic_tabler_trash),
-                    contentDescription = stringResource(ImplRes.string.imagegen_gallery_delete_image_desc),
-                    size = SizeIconCompact,
-                    tint = AppColors.error,
-                )
-            }
+            AppIconButton(
+                modifier = Modifier.align(Alignment.TopEnd).padding(SpaceVerticalXSmall),
+                painter = painterResource(CoreRes.drawable.ic_tabler_trash),
+                contentDescription = stringResource(ImplRes.string.imagegen_gallery_delete_image_desc),
+                tint = AppColors.error,
+                containerColor = AppColors.surfaceContainer,
+                material = false,
+                onClick = onDelete,
+            )
         }
         AppColumn(
             padding = SpaceVerticalSmall,
